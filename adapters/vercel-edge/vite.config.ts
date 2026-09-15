@@ -11,6 +11,17 @@ export default extendConfig(baseConfig, () => {
       },
       outDir: ".vercel/output/functions/_qwik-city.func",
     },
-    plugins: [vercelEdgeAdapter()],
+    plugins: [
+      vercelEdgeAdapter({
+        vcConfigEnvVarsInUse: [
+          "TURNSTILE_SECRET_KEY",
+          "RESEND_API_KEY",
+          "ADMIN_USERNAME",
+          "ADMIN_PASSWORD",
+          "ADMIN_SESSION_SECRET",
+          "BLOB_READ_WRITE_TOKEN",
+        ],
+      }),
+    ],
   };
 });

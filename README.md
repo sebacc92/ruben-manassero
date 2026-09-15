@@ -107,3 +107,19 @@ Notice that you might need a [Vercel account](https://docs.Vercel.com/get-starte
 The project is ready to be deployed to Vercel. However, you will need to create a git repository and push the code to it.
 
 You can [deploy your site to Vercel](https://vercel.com/docs/concepts/deployments/overview) either via a Git provider integration or through the Vercel CLI.
+
+## Panel de administración y popup
+
+El panel está disponible en `/login/` y protege `/admin/`. Antes de levantar o
+desplegar el sitio, configurá en `.env.local` (o en las variables de Vercel):
+
+```bash
+ADMIN_USERNAME=un-usuario
+ADMIN_PASSWORD=una-clave-larga
+ADMIN_SESSION_SECRET=un-secreto-aleatorio-de-al-menos-32-caracteres
+BLOB_READ_WRITE_TOKEN=tu-token-de-vercel-blob
+```
+
+`BLOB_READ_WRITE_TOKEN` es necesario para guardar el borrador, publicar el
+popup y subir imágenes. Desde `/admin/popup/` se pueden editar el contenido,
+imagen, botón, demora, frecuencia y fechas de publicación.

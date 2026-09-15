@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@vercel/blob':
+        specifier: ^2.3.0
+        version: 2.3.0
       cssnano:
         specifier: ^7.1.5
         version: 7.1.5(postcss@8.5.10)
