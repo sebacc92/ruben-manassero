@@ -1035,8 +1035,9 @@
 .popup-preview img {
   display: block;
   width: 100%;
-  max-height: 18rem;
-  object-fit: cover;
+  max-height: 28rem;
+  object-fit: contain;
+  background: #f1f5f9;
 }
 
 .popup-preview > div {
@@ -1083,8 +1084,10 @@
 .home-popup__image {
   display: block;
   width: 100%;
-  max-height: min(20rem, 40vh);
-  object-fit: cover;
+  /* The whole image stays visible, leaving room for the text below it. */
+  max-height: clamp(10rem, calc(100dvh - 24rem), 36rem);
+  object-fit: contain;
+  background: #f1f5f9;
 }
 
 .home-popup__body {

@@ -36,6 +36,11 @@ export const HomePopup = component$<{
       if (!settings || !shouldShowPopup(settings, readVisit(publication)))
         return;
 
+      // The image is lazy, so a popup that stays hidden never downloads it.
+      // Once it will open, load it during the delay so it opens at full size.
+      const image = dialog.value?.querySelector("img");
+      if (image) image.loading = "eager";
+
       const key = seenKey(publication);
       const timer = window.setTimeout(() => {
         if (!dialog.value?.isConnected || !isPopupScheduledNow(settings))
