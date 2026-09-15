@@ -123,3 +123,12 @@ BLOB_READ_WRITE_TOKEN=tu-token-de-vercel-blob
 `BLOB_READ_WRITE_TOKEN` es necesario para guardar el borrador, publicar el
 popup y subir imágenes. Desde `/admin/popup/` se pueden editar el contenido,
 imagen, botón, demora, frecuencia y fechas de publicación.
+
+Cada guardado crea una revisión inmutable en Vercel Blob
+(`ruben-manassero/home-popup-revisions/`) y el panel siempre lee la última, así
+que lo guardado se ve al instante. El inicio lee la copia publicada
+(`ruben-manassero/home-popup.json`), que el CDN de Vercel Blob cachea: un popup
+publicado puede tardar hasta un minuto en aparecer o desaparecer del sitio.
+
+Con `pnpm dev`, el panel y el inicio usan la carpeta `ruben-manassero/dev/`, así
+que probar el panel en local no modifica el popup real.

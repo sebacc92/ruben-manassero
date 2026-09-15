@@ -1,4 +1,4 @@
-import { $, component$, useSignal, useTask$ } from "@builder.io/qwik";
+import { $, component$, useSignal } from "@builder.io/qwik";
 import {
   Form,
   routeAction$,
@@ -6,9 +6,10 @@ import {
   type DocumentHead,
 } from "@builder.io/qwik-city";
 import {
+  emptyPopupSnapshot,
   MAX_POPUP_IMAGE_BYTES,
-  parseHomePopup,
   popupImageExtension,
+  validateHomePopup,
   type HomePopupConfig,
 } from "~/lib/popup";
 import { getAdminSession } from "~/lib/server/admin-auth";
@@ -35,11 +36,29 @@ const parseRevision = (value: unknown): number | null => {
   return Number.isSafeInteger(revision) && revision >= 0 ? revision : null;
 };
 
+const publicationStatus = (config: HomePopupConfig, now = Date.now()) => {
+  if (!config.enabled) return "Desactivado";
+  if (config.startsAt && Date.parse(config.startsAt) > now) return "Programado";
+  if (config.endsAt && Date.parse(config.endsAt) <= now) return "Finalizado";
+  return "Publicado";
+};
+
 export const usePopup = routeLoader$(async (event) => {
   event.cacheControl("private");
-  const snapshot = await loadPopupSnapshot(event);
+  let snapshot = emptyPopupSnapshot();
+  let loadFailed = false;
+  try {
+    snapshot = await loadPopupSnapshot(event);
+  } catch (error) {
+    console.error("popup_admin_load_failed", error);
+    loadFailed = true;
+  }
   return {
     ...snapshot,
+    loadFailed,
+    status: publicationStatus(snapshot.published),
+    unpublishedChanges:
+      JSON.stringify(snapshot.draft) !== JSON.stringify(snapshot.published),
     storageConfigured: Boolean(event.env.get("BLOB_READ_WRITE_TOKEN")),
   };
 });
@@ -48,27 +67,28 @@ export const useSavePopup = routeAction$(
   async (input: Record<string, unknown>, event) => {
     const auth = await getAdminSession(event);
     if (!auth.session) {
-      return event.fail(401, { ok: false, message: "Tu sesión expiró." });
+      return event.fail(401, {
+        ok: false,
+        message: "Tu sesión expiró. Volvé a ingresar para guardar.",
+      });
     }
     const revision = parseRevision(input.revision);
-    const config = parseHomePopup({
+    const intent = input.intent;
+    if (revision === null || (intent !== "draft" && intent !== "publish")) {
+      return event.fail(400, {
+        ok: false,
+        message:
+          "No pudimos leer el formulario. Recargá la página e intentá nuevamente.",
+      });
+    }
+    const validation = validateHomePopup({
       ...input,
       enabled: input.enabled === "yes",
       startsAt: argentinaDate(input.startsAt),
       endsAt: argentinaDate(input.endsAt),
     });
-    const intent = String(input.intent);
-
-    if (
-      !config ||
-      revision === null ||
-      !["draft", "publish"].includes(intent)
-    ) {
-      return event.fail(400, {
-        ok: false,
-        message:
-          "Revisá el título, la imagen y los enlaces. Si usás fechas, la fecha final debe ser posterior a la inicial.",
-      });
+    if (!validation.config) {
+      return event.fail(400, { ok: false, message: validation.error });
     }
     if (!event.env.get("BLOB_READ_WRITE_TOKEN")) {
       return event.fail(503, {
@@ -79,26 +99,36 @@ export const useSavePopup = routeAction$(
     }
 
     try {
-      const saved = await savePopup(event, {
-        config,
+      const result = await savePopup(event, {
+        config: validation.config,
         revision,
         publish: intent === "publish",
       });
-      if (!saved) {
+      if (result === "conflict") {
         return event.fail(409, {
           ok: false,
           message:
-            "Otra sesión modificó el popup. Recargá la página antes de guardar.",
+            "Alguien guardó cambios desde otra pestaña o sesión. Te mostramos la versión más reciente: revisala y volvé a aplicar tus cambios.",
+        });
+      }
+      if (result === "publish_failed") {
+        return event.fail(503, {
+          ok: false,
+          message:
+            "Guardamos los cambios, pero no pudimos publicarlos en el sitio. Tocá «Guardar y publicar» otra vez.",
         });
       }
       return {
         ok: true,
         message:
-          intent === "publish"
-            ? "Popup publicado correctamente."
-            : "Borrador guardado. La versión pública no cambió.",
+          intent === "draft"
+            ? "Borrador guardado. La versión pública no cambió."
+            : validation.config.enabled
+              ? "Popup publicado. Puede tardar hasta un minuto en verse en el sitio."
+              : "Cambios publicados: el popup quedó desactivado. Puede tardar hasta un minuto en dejar de verse en el sitio.",
       };
-    } catch {
+    } catch (error) {
+      console.error("popup_save_failed", error);
       return event.fail(503, {
         ok: false,
         message: "No pudimos guardar el popup. Intentá nuevamente.",
@@ -130,23 +160,40 @@ const PopupPreview = component$<{ config: HomePopupConfig }>(({ config }) => (
   </article>
 ));
 
-export default component$(() => {
-  const data = usePopup();
-  const action = useSavePopup();
+// Rendered with the revision as key: the fields start from the stored draft
+// after every save. They are bound to signals because Qwik reapplies `value`
+// props on each render, which would otherwise wipe what was typed when a save
+// fails.
+const PopupEditor = component$<{
+  action: ReturnType<typeof useSavePopup>;
+  canSave: boolean;
+  config: HomePopupConfig;
+  revision: number;
+}>(({ action, canSave, config, revision }) => {
+  const enabled = useSignal<string>(config.enabled ? "yes" : "no");
+  const title = useSignal(config.title);
+  const body = useSignal(config.body);
+  const imageUrl = useSignal(config.imageUrl);
+  const imageAlt = useSignal(config.imageAlt);
+  const buttonLabel = useSignal(config.buttonLabel);
+  const buttonUrl = useSignal(config.buttonUrl);
+  const delaySeconds = useSignal(String(config.delaySeconds));
+  const frequency = useSignal<string>(config.frequency);
+  const startsAt = useSignal(toArgentinaInput(config.startsAt));
+  const endsAt = useSignal(toArgentinaInput(config.endsAt));
   const preview = useSignal(false);
-  const imageUrl = useSignal(data.value.draft.imageUrl);
   const uploadError = useSignal("");
+  const uploaded = useSignal(false);
   const uploading = useSignal(false);
   const progress = useSignal(0);
-
-  useTask$(({ track }) => {
-    const saved = track(() => action.value?.ok);
-    if (saved && typeof window !== "undefined") window.location.reload();
-  });
+  const pendingIntent = action.isRunning
+    ? action.formData?.get("intent")
+    : undefined;
 
   const uploadImage = $(async (_event: SubmitEvent, form: HTMLFormElement) => {
-    if (uploading.value || !data.value.storageConfigured) return;
+    if (uploading.value || !canSave) return;
     uploadError.value = "";
+    uploaded.value = false;
     const file = new FormData(form).get("image");
     const extension =
       file instanceof File ? popupImageExtension(file.type) : null;
@@ -178,6 +225,7 @@ export default component$(() => {
         },
       );
       imageUrl.value = result.url;
+      uploaded.value = true;
       form.reset();
     } catch {
       uploadError.value =
@@ -187,47 +235,8 @@ export default component$(() => {
     }
   });
 
-  const config = data.value.draft;
   return (
-    <div class="admin-page">
-      <header class="admin-page-heading">
-        <div>
-          <p class="admin-eyebrow">Contenido destacado</p>
-          <h1>Popup de inicio</h1>
-          <p class="admin-muted">
-            Prepará un anuncio y publicalo cuando quieras mostrarlo en la página
-            principal.
-          </p>
-        </div>
-        <span
-          class={
-            "admin-status" +
-            (data.value.published.enabled ? " admin-status--active" : "")
-          }
-        >
-          {data.value.published.enabled ? "Publicado" : "Desactivado"}
-        </span>
-      </header>
-
-      {action.value?.message && (
-        <p
-          class={
-            "admin-alert " +
-            (action.value.ok ? "admin-alert--success" : "admin-alert--danger")
-          }
-          role="status"
-        >
-          {action.value.message}
-        </p>
-      )}
-
-      {!data.value.storageConfigured && (
-        <p class="admin-alert admin-alert--warning" role="status">
-          El panel está listo, pero falta BLOB_READ_WRITE_TOKEN. Configuralo en
-          Vercel para guardar cambios e imágenes.
-        </p>
-      )}
-
+    <>
       <section class="admin-card">
         <div class="admin-card__header">
           <div>
@@ -243,6 +252,11 @@ export default component$(() => {
               {uploadError.value}
             </p>
           )}
+          {uploaded.value && (
+            <p class="admin-alert admin-alert--success" role="status">
+              Imagen subida. Guardá los cambios para usarla en el popup.
+            </p>
+          )}
           <form
             class="admin-upload"
             preventdefault:submit
@@ -254,14 +268,14 @@ export default component$(() => {
                 name="image"
                 type="file"
                 accept="image/avif,image/jpeg,image/png,image/webp"
-                disabled={uploading.value || !data.value.storageConfigured}
+                disabled={uploading.value || !canSave}
               />
               <small>JPG, PNG, WebP o AVIF; hasta 8 MB.</small>
             </label>
             <button
               type="submit"
               class="admin-button admin-button--secondary"
-              disabled={uploading.value || !data.value.storageConfigured}
+              disabled={uploading.value || !canSave}
             >
               {uploading.value
                 ? "Subiendo " + progress.value + "%…"
@@ -290,37 +304,28 @@ export default component$(() => {
           </div>
         </div>
         <div class="admin-card__body">
-          <Form
-            action={action}
-            class="admin-form-grid"
-            key={"popup-" + data.value.revision}
-          >
-            <input type="hidden" name="revision" value={data.value.revision} />
+          <Form action={action} class="admin-form-grid">
+            <input type="hidden" name="revision" value={revision} />
             <label>
               <span>Visibilidad</span>
-              <select name="enabled" value={config.enabled ? "yes" : "no"}>
-                <option value="no" selected={!config.enabled}>
+              <select name="enabled" bind:value={enabled}>
+                <option value="no" selected={enabled.value === "no"}>
                   Desactivado
                 </option>
-                <option value="yes" selected={config.enabled}>
+                <option value="yes" selected={enabled.value === "yes"}>
                   Mostrar en el inicio
                 </option>
               </select>
             </label>
             <label>
               <span>Título</span>
-              <input
-                name="title"
-                value={config.title}
-                maxLength={120}
-                required
-              />
+              <input name="title" bind:value={title} maxLength={120} required />
             </label>
             <label class="admin-field--full">
               <span>Mensaje</span>
               <textarea
                 name="body"
-                value={config.body}
+                bind:value={body}
                 rows={5}
                 maxLength={1200}
               />
@@ -329,28 +334,25 @@ export default component$(() => {
               <span>URL de imagen</span>
               <input
                 name="imageUrl"
-                value={imageUrl.value}
+                bind:value={imageUrl}
                 maxLength={2048}
                 placeholder="https://… o /hero-bg.webp"
-                onInput$={(_event, element) => {
-                  imageUrl.value = element.value;
-                }}
               />
             </label>
             <label class="admin-field--full">
               <span>Descripción de la imagen</span>
               <input
                 name="imageAlt"
-                value={config.imageAlt}
+                bind:value={imageAlt}
                 maxLength={240}
-                required={Boolean(imageUrl.value)}
+                required={Boolean(imageUrl.value.trim())}
               />
             </label>
             <label>
               <span>Texto del botón</span>
               <input
                 name="buttonLabel"
-                value={config.buttonLabel}
+                bind:value={buttonLabel}
                 maxLength={60}
               />
             </label>
@@ -358,7 +360,7 @@ export default component$(() => {
               <span>Destino del botón</span>
               <input
                 name="buttonUrl"
-                value={config.buttonUrl}
+                bind:value={buttonUrl}
                 maxLength={2048}
                 placeholder="/#contacto o https://…"
               />
@@ -371,23 +373,23 @@ export default component$(() => {
                 type="number"
                 min={0}
                 max={60}
-                value={config.delaySeconds}
+                bind:value={delaySeconds}
                 required
               />
             </label>
             <label>
               <span>Frecuencia</span>
-              <select name="frequency" value={config.frequency}>
+              <select name="frequency" bind:value={frequency}>
                 <option
                   value="session"
-                  selected={config.frequency === "session"}
+                  selected={frequency.value === "session"}
                 >
                   Una vez por sesión
                 </option>
-                <option value="daily" selected={config.frequency === "daily"}>
+                <option value="daily" selected={frequency.value === "daily"}>
                   Una vez cada 24 horas
                 </option>
-                <option value="always" selected={config.frequency === "always"}>
+                <option value="always" selected={frequency.value === "always"}>
                   En cada visita
                 </option>
               </select>
@@ -397,35 +399,46 @@ export default component$(() => {
               <input
                 name="startsAt"
                 type="datetime-local"
-                value={toArgentinaInput(config.startsAt)}
+                bind:value={startsAt}
               />
             </label>
             <label>
               <span>Hasta (hora de Argentina)</span>
-              <input
-                name="endsAt"
-                type="datetime-local"
-                value={toArgentinaInput(config.endsAt)}
-              />
+              <input name="endsAt" type="datetime-local" bind:value={endsAt} />
             </label>
+            {action.value?.message && (
+              <p
+                class={
+                  "admin-alert admin-field--full " +
+                  (action.value.ok
+                    ? "admin-alert--success"
+                    : "admin-alert--danger")
+                }
+                role="status"
+              >
+                {action.value.message}
+              </p>
+            )}
             <div class="admin-form-actions admin-field--full">
               <button
                 type="submit"
                 name="intent"
                 value="draft"
                 class="admin-button admin-button--secondary"
-                disabled={action.isRunning || !data.value.storageConfigured}
+                disabled={action.isRunning || !canSave}
               >
-                Guardar borrador
+                {pendingIntent === "draft" ? "Guardando…" : "Guardar borrador"}
               </button>
               <button
                 type="submit"
                 name="intent"
                 value="publish"
                 class="admin-button admin-button--primary"
-                disabled={action.isRunning || !data.value.storageConfigured}
+                disabled={action.isRunning || !canSave}
               >
-                Guardar y publicar
+                {pendingIntent === "publish"
+                  ? "Publicando…"
+                  : "Guardar y publicar"}
               </button>
             </div>
           </Form>
@@ -436,7 +449,9 @@ export default component$(() => {
         <div class="admin-card__header">
           <div>
             <h2>Vista previa</h2>
-            <p class="admin-muted">Así se verá el último borrador guardado.</p>
+            <p class="admin-muted">
+              Así se verá con lo que cargaste en el formulario.
+            </p>
           </div>
           <button
             type="button"
@@ -451,10 +466,76 @@ export default component$(() => {
         </div>
         {preview.value && (
           <div class="admin-card__body">
-            <PopupPreview config={config} />
+            <PopupPreview
+              config={{
+                ...config,
+                title: title.value,
+                body: body.value,
+                imageUrl: imageUrl.value,
+                imageAlt: imageAlt.value,
+                buttonLabel: buttonLabel.value,
+              }}
+            />
           </div>
         )}
       </section>
+    </>
+  );
+});
+
+export default component$(() => {
+  const data = usePopup();
+  const action = useSavePopup();
+
+  return (
+    <div class="admin-page">
+      <header class="admin-page-heading">
+        <div>
+          <p class="admin-eyebrow">Contenido destacado</p>
+          <h1>Popup de inicio</h1>
+          <p class="admin-muted">
+            Prepará un anuncio y publicalo cuando quieras mostrarlo en la página
+            principal.
+          </p>
+        </div>
+        <div class="admin-statuses">
+          {data.value.unpublishedChanges && (
+            <span class="admin-status admin-status--pending">
+              Borrador sin publicar
+            </span>
+          )}
+          <span
+            class={
+              "admin-status" +
+              (data.value.status === "Publicado" ? " admin-status--active" : "")
+            }
+          >
+            {data.value.status}
+          </span>
+        </div>
+      </header>
+
+      {data.value.loadFailed && (
+        <p class="admin-alert admin-alert--danger" role="alert">
+          No pudimos leer el popup guardado. Para no pisar la versión actual, el
+          guardado queda bloqueado: recargá la página en unos segundos.
+        </p>
+      )}
+
+      {!data.value.storageConfigured && (
+        <p class="admin-alert admin-alert--warning" role="status">
+          El panel está listo, pero falta BLOB_READ_WRITE_TOKEN. Configuralo en
+          Vercel para guardar cambios e imágenes.
+        </p>
+      )}
+
+      <PopupEditor
+        key={data.value.revision}
+        action={action}
+        canSave={data.value.storageConfigured && !data.value.loadFailed}
+        config={data.value.draft}
+        revision={data.value.revision}
+      />
     </div>
   );
 });

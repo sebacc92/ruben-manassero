@@ -28,6 +28,10 @@ export type PopupVisitState = {
   lastSeenAt: number;
 };
 
+export type HomePopupValidation =
+  | { config: HomePopupConfig; error: null }
+  | { config: null; error: string };
+
 export const defaultHomePopup = (): HomePopupConfig => ({
   enabled: false,
   title: "Una atención pensada para vos",
@@ -40,6 +44,13 @@ export const defaultHomePopup = (): HomePopupConfig => ({
   frequency: "session",
   startsAt: "",
   endsAt: "",
+});
+
+export const emptyPopupSnapshot = (): PopupSnapshot => ({
+  draft: defaultHomePopup(),
+  published: defaultHomePopup(),
+  revision: 0,
+  publishedRevision: 0,
 });
 
 const boundedText = (
@@ -98,8 +109,14 @@ const parseNonnegativeInteger = (value: unknown, maximum: number): number | null
     : null;
 };
 
-export const parseHomePopup = (value: unknown): HomePopupConfig | null => {
-  if (!value || typeof value !== "object") return null;
+const invalidPopup = (error: string): HomePopupValidation => ({
+  config: null,
+  error,
+});
+
+export const validateHomePopup = (value: unknown): HomePopupValidation => {
+  if (!value || typeof value !== "object")
+    return invalidPopup("Los datos del popup no son válidos.");
   const input = value as Record<string, unknown>;
   const title = boundedText(input.title, 120, true);
   const body = boundedText(input.body, 1200);
@@ -111,38 +128,60 @@ export const parseHomePopup = (value: unknown): HomePopupConfig | null => {
   const startsAt = parseDate(input.startsAt);
   const endsAt = parseDate(input.endsAt);
 
-  if (
-    typeof input.enabled !== "boolean" ||
-    !title ||
-    body === null ||
-    imageUrl === null ||
-    imageAlt === null ||
-    buttonLabel === null ||
-    buttonUrl === null ||
-    delaySeconds === null ||
-    startsAt === null ||
-    endsAt === null ||
-    !["session", "daily", "always"].includes(String(input.frequency))
-  )
-    return null;
-  if (imageUrl && !imageAlt) return null;
-  if (Boolean(buttonLabel) !== Boolean(buttonUrl)) return null;
-  if (startsAt && endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) return null;
+  if (typeof input.enabled !== "boolean")
+    return invalidPopup("Elegí si el popup se muestra en el inicio.");
+  if (!title) return invalidPopup("Completá el título (hasta 120 caracteres).");
+  if (body === null)
+    return invalidPopup("El mensaje puede tener hasta 1200 caracteres.");
+  if (imageUrl === null)
+    return invalidPopup(
+      "La URL de la imagen debe empezar con https:// o con /.",
+    );
+  if (imageAlt === null)
+    return invalidPopup(
+      "La descripción de la imagen puede tener hasta 240 caracteres.",
+    );
+  if (imageUrl && !imageAlt)
+    return invalidPopup("Agregá una descripción de la imagen.");
+  if (buttonLabel === null)
+    return invalidPopup("El texto del botón puede tener hasta 60 caracteres.");
+  if (buttonUrl === null)
+    return invalidPopup(
+      "El destino del botón debe empezar con https:// o con /.",
+    );
+  if (Boolean(buttonLabel) !== Boolean(buttonUrl))
+    return invalidPopup(
+      "Completá el texto y el destino del botón, o dejá ambos vacíos para ocultarlo.",
+    );
+  if (delaySeconds === null)
+    return invalidPopup("La demora debe ser un número entero entre 0 y 60.");
+  if (!["session", "daily", "always"].includes(String(input.frequency)))
+    return invalidPopup("Elegí con qué frecuencia se muestra el popup.");
+  if (startsAt === null || endsAt === null)
+    return invalidPopup("Revisá las fechas de publicación.");
+  if (startsAt && endsAt && Date.parse(endsAt) <= Date.parse(startsAt))
+    return invalidPopup("La fecha «Hasta» debe ser posterior a la fecha «Desde».");
 
   return {
-    enabled: input.enabled,
-    title,
-    body,
-    imageUrl,
-    imageAlt,
-    buttonLabel,
-    buttonUrl,
-    delaySeconds,
-    frequency: input.frequency as PopupFrequency,
-    startsAt,
-    endsAt,
+    config: {
+      enabled: input.enabled,
+      title,
+      body,
+      imageUrl,
+      imageAlt,
+      buttonLabel,
+      buttonUrl,
+      delaySeconds,
+      frequency: input.frequency as PopupFrequency,
+      startsAt,
+      endsAt,
+    },
+    error: null,
   };
 };
+
+export const parseHomePopup = (value: unknown): HomePopupConfig | null =>
+  validateHomePopup(value).config;
 
 export const isPopupScheduledNow = (
   config: HomePopupConfig,

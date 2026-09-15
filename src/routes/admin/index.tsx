@@ -1,11 +1,7 @@
-import { component$ } from "@builder.io/qwik";
-import { routeLoader$ } from "@builder.io/qwik-city";
+import type { RequestHandler } from "@builder.io/qwik-city";
 
-export const useAdminRedirect = routeLoader$((event) => {
-  throw event.redirect(302, "/admin/popup/");
-});
-
-export default component$(() => {
-  useAdminRedirect();
-  return null;
-});
+// A request handler instead of a loader: Qwik City's Vercel Edge adapter logs
+// redirects thrown from loaders as errors.
+export const onGet: RequestHandler = ({ redirect }) => {
+  throw redirect(302, "/admin/popup/");
+};
