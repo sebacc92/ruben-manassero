@@ -9,5 +9,5 @@ export default extendConfig(baseConfig, () => ({
       input: ["src/entry.cloudflare-pages.tsx", "@qwik-city-plan"],
     },
   },
-  plugins: [cloudflareWorkersAdapter()],
+  plugins: [cloudflareWorkersAdapter({ ssg: { sitemapOutFile: null } })],
 }));
