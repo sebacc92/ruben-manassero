@@ -1,0 +1,17 @@
+; Registros de correo y autorizacion TLS exportados de Vercel el 2026-10-04.
+; Importar en la zona manasseroruben.com.ar de la cuenta INDESIGN antes de delegar.
+; Los dominios web se gestionan como Custom Domains del Worker ruben-manassero.
+$ORIGIN manasseroruben.com.ar.
+$TTL 3600
+zmail._domainkey.manasseroruben.com.ar.	3600	IN	TXT	"v=DKIM1; k=rsa; p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCvJdzOx7kT2nUQglhUE6C0Hw2Chhtfdvfgbx7FW9Coge3tuBg7IGhGcrwaXDRGQIpT0ckjoSwlS05LeleDp10LveWJnAxK1hlS+0UEuAUeGSN0lghOMgYj3FQABkHSwIRF9YMXOXpU4aXVwqUXx+94iRMyEgRllXnz0QD+Bas6VwIDAQAB"
+manasseroruben.com.ar.	3600	IN	TXT	"v=spf1 include:zohomail.com ~all"
+manasseroruben.com.ar.	3600	IN	MX	50 mx3.zoho.com.
+manasseroruben.com.ar.	3600	IN	MX	20 mx2.zoho.com.
+manasseroruben.com.ar.	3600	IN	MX	10 mx.zoho.com.
+manasseroruben.com.ar.	3600	IN	TXT	"zoho-verification=zb53659875.zmverify.zoho.com"
+send.manasseroruben.com.ar.	3600	IN	TXT	"v=spf1 include:amazonses.com ~all"
+send.manasseroruben.com.ar.	3600	IN	MX	10 feedback-smtp.sa-east-1.amazonses.com.
+resend._domainkey.manasseroruben.com.ar.	3600	IN	TXT	"p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQC+gJL5HvE/i3ItLB9sW6zJJQTmjRmF9WJ/QnIkmWLD6COK4L2FoHKY0M9yEilcF5DJNBQMbyikZy3WPFDkjABsITDbd3Ko2znfQoBRRBNoZ5oKjXiy9w/oLBEN/d0C4poeG64mFyabfy1fQHH1bTXieQLVBAEMyMt7A7r7Z7R48wIDAQAB"
+manasseroruben.com.ar.	3600	IN	CAA	0 issue "pki.goog"
+manasseroruben.com.ar.	3600	IN	CAA	0 issue "sectigo.com"
+manasseroruben.com.ar.	3600	IN	CAA	0 issue "letsencrypt.org"

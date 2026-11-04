@@ -1,2 +1,6 @@
 allowBuilds:
+  "@parcel/watcher": true
   esbuild: true
+  nx: true
+  sharp: true
+  workerd: true

@@ -9,12 +9,6 @@ import {
   type PopupSnapshot,
 } from "~/lib/popup";
 
-// Vercel Blob keeps serving an overwritten public file from its CDN cache for
-// up to a minute, so the panel never reads a file that gets overwritten: every
-// save creates a new immutable revision, and `list` (always fresh) finds the
-// latest one. The home page reads a separate published copy, where that delay
-// is harmless. Local development uses its own folder so that trying the panel
-// never changes the live popup.
 const POPUP_ROOT = isDev ? "ruben-manassero/dev/" : "ruben-manassero/";
 const PUBLISHED_PATH = POPUP_ROOT + "home-popup.json";
 const REVISIONS_PREFIX = POPUP_ROOT + "home-popup-revisions/";
@@ -22,12 +16,28 @@ const REVISION_FILE = /^(\d{10})\.json$/;
 const KEPT_REVISIONS = 20;
 
 type PopupEvent = Pick<RequestEventBase, "env">;
-type RevisionBlob = { revision: number; url: string };
+type RevisionObject = { revision: number; key: string };
 
 export type SavePopupResult = "saved" | "conflict" | "publish_failed";
 
-const tokenFrom = (event: PopupEvent): string | null =>
-  event.env.get("BLOB_READ_WRITE_TOKEN")?.trim() || null;
+const logError = (message: string, error: unknown): void => {
+  console.error(
+    JSON.stringify({
+      message,
+      error: error instanceof Error ? error.message : String(error),
+    }),
+  );
+};
+
+export const popupBucketFrom = (event: PopupEvent): R2Bucket | null => {
+  const bucket: unknown = event.env.get("POPUP_BUCKET");
+  return bucket && typeof bucket === "object" && "get" in bucket
+    ? (bucket as R2Bucket)
+    : null;
+};
+
+export const popupAssetUrl = (key: string): string =>
+  "/api/popup/assets/?key=" + encodeURIComponent(key);
 
 const revisionPath = (revision: number): string =>
   REVISIONS_PREFIX + String(revision).padStart(10, "0") + ".json";
@@ -41,35 +51,38 @@ const asRecord = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 
 const readJson = async (
-  urlOrPathname: string,
-  token: string,
+  bucket: R2Bucket,
+  key: string,
 ): Promise<unknown> => {
-  const { get } = await import("@vercel/blob");
-  const blob = await get(urlOrPathname, { access: "public", token });
-  return blob?.statusCode === 200 ? new Response(blob.stream).json() : null;
+  const object = await bucket.get(key);
+  if (!object || !("body" in object) || !object.body) return null;
+  return new Response(object.body).json();
 };
 
-const listRevisions = async (token: string): Promise<RevisionBlob[]> => {
-  const { list } = await import("@vercel/blob");
-  const revisions: RevisionBlob[] = [];
+const listRevisions = async (
+  bucket: R2Bucket,
+): Promise<RevisionObject[]> => {
+  const revisions: RevisionObject[] = [];
   let cursor: string | undefined;
   do {
-    const page = await list({ prefix: REVISIONS_PREFIX, cursor, token });
-    for (const blob of page.blobs) {
+    const page = await bucket.list({ prefix: REVISIONS_PREFIX, cursor });
+    for (const object of page.objects) {
       const match = REVISION_FILE.exec(
-        blob.pathname.slice(REVISIONS_PREFIX.length),
+        object.key.slice(REVISIONS_PREFIX.length),
       );
-      if (match) revisions.push({ revision: Number(match[1]), url: blob.url });
+      if (match) {
+        revisions.push({ revision: Number(match[1]), key: object.key });
+      }
     }
-    cursor = page.hasMore ? page.cursor : undefined;
+    cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   return revisions.sort((left, right) => right.revision - left.revision);
 };
 
 const readPublished = async (
-  token: string,
+  bucket: R2Bucket,
 ): Promise<{ config: HomePopupConfig | null; revision: number }> => {
-  const input = asRecord(await readJson(PUBLISHED_PATH, token));
+  const input = asRecord(await readJson(bucket, PUBLISHED_PATH));
   return {
     config: parseHomePopup(input.published),
     revision: revisionNumber(input.publishedRevision),
@@ -77,13 +90,12 @@ const readPublished = async (
 };
 
 const loadLatest = async (
-  token: string,
-): Promise<{ revisions: RevisionBlob[]; snapshot: PopupSnapshot }> => {
-  const revisions = await listRevisions(token);
+  bucket: R2Bucket,
+): Promise<{ revisions: RevisionObject[]; snapshot: PopupSnapshot }> => {
+  const revisions = await listRevisions(bucket);
   const [latest] = revisions;
   if (!latest) {
-    // No revision saved yet: start from what the site currently shows.
-    const { config, revision } = await readPublished(token);
+    const { config, revision } = await readPublished(bucket);
     const published = config ?? defaultHomePopup();
     return {
       revisions,
@@ -96,7 +108,7 @@ const loadLatest = async (
     };
   }
 
-  const input = asRecord(await readJson(latest.url, token));
+  const input = asRecord(await readJson(bucket, latest.key));
   const draft = parseHomePopup(input.draft);
   const published = parseHomePopup(input.published);
   if (!draft || !published) throw new Error("popup_revision_unreadable");
@@ -114,8 +126,8 @@ const loadLatest = async (
 export const loadPopupSnapshot = async (
   event: PopupEvent,
 ): Promise<PopupSnapshot> => {
-  const token = tokenFrom(event);
-  return token ? (await loadLatest(token)).snapshot : emptyPopupSnapshot();
+  const bucket = popupBucketFrom(event);
+  return bucket ? (await loadLatest(bucket)).snapshot : emptyPopupSnapshot();
 };
 
 export const savePopup = async (
@@ -126,10 +138,10 @@ export const savePopup = async (
     publish: boolean;
   },
 ): Promise<SavePopupResult> => {
-  const token = tokenFrom(event);
-  if (!token) throw new Error("popup_storage_not_configured");
+  const bucket = popupBucketFrom(event);
+  if (!bucket) throw new Error("popup_storage_not_configured");
 
-  const { revisions, snapshot: current } = await loadLatest(token);
+  const { revisions, snapshot: current } = await loadLatest(bucket);
   if (current.revision !== input.revision) return "conflict";
   const revision = current.revision + 1;
   const next: PopupSnapshot = {
@@ -139,47 +151,44 @@ export const savePopup = async (
     publishedRevision: input.publish ? revision : current.publishedRevision,
   };
 
-  const { del, head, put } = await import("@vercel/blob");
-  const jsonOptions = {
-    access: "public",
-    addRandomSuffix: false,
+  const jsonMetadata = {
     contentType: "application/json; charset=utf-8",
-    token,
-  } as const;
-  try {
-    await put(revisionPath(revision), JSON.stringify(next), {
-      ...jsonOptions,
-      allowOverwrite: false,
-      cacheControlMaxAge: 31_536_000,
-    });
-  } catch (error) {
-    // Revisions are never overwritten, so when two sessions save at once the
-    // second one fails here instead of silently replacing the first.
-    const taken = await head(revisionPath(revision), { token }).then(
-      () => true,
-      () => false,
-    );
-    if (taken) return "conflict";
-    throw error;
-  }
+    cacheControl: "public, max-age=31536000, immutable",
+  };
+  const revisionObject = await bucket.put(
+    revisionPath(revision),
+    JSON.stringify(next),
+    {
+      onlyIf: new Headers({ "If-None-Match": "*" }),
+      httpMetadata: jsonMetadata,
+    },
+  );
+  if (!revisionObject) return "conflict";
 
-  const expired = revisions.slice(KEPT_REVISIONS - 1).map((blob) => blob.url);
+  const expired = revisions
+    .slice(KEPT_REVISIONS - 1)
+    .map((object) => object.key);
   if (expired.length) {
-    await del(expired, { token }).catch((error) =>
-      console.error("popup_revision_cleanup_failed", error),
+    await bucket.delete(expired).catch((error) =>
+      logError("popup_revision_cleanup_failed", error),
     );
   }
   if (!input.publish) return "saved";
 
   try {
-    await put(
+    await bucket.put(
       PUBLISHED_PATH,
       JSON.stringify({ published: next.published, publishedRevision: revision }),
-      { ...jsonOptions, allowOverwrite: true, cacheControlMaxAge: 60 },
+      {
+        httpMetadata: {
+          ...jsonMetadata,
+          cacheControl: "public, max-age=60, s-maxage=60",
+        },
+      },
     );
     return "saved";
   } catch (error) {
-    console.error("popup_publish_failed", error);
+    logError("popup_publish_failed", error);
     return "publish_failed";
   }
 };
@@ -187,16 +196,16 @@ export const savePopup = async (
 export const loadPublicPopup = async (
   event: PopupEvent,
 ): Promise<{ config: HomePopupConfig | null; revision: number }> => {
-  const token = tokenFrom(event);
-  if (!token) return { config: null, revision: 0 };
+  const bucket = popupBucketFrom(event);
+  if (!bucket) return { config: null, revision: 0 };
   try {
-    const { config, revision } = await readPublished(token);
+    const { config, revision } = await readPublished(bucket);
     return {
       config: config && isPopupScheduledNow(config) ? config : null,
       revision,
     };
   } catch (error) {
-    console.error("popup_public_load_failed", error);
+    logError("popup_public_load_failed", error);
     return { config: null, revision: 0 };
   }
 };

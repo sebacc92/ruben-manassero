@@ -1,10 +1,13 @@
 import type { RequestHandler } from "@builder.io/qwik-city";
-import type { HandleUploadBody } from "@vercel/blob/client";
+import {
+  MAX_POPUP_IMAGE_BYTES,
+  POPUP_IMAGE_TYPES,
+  popupImageExtension,
+} from "~/lib/popup";
 import { getAdminSession } from "~/lib/server/admin-auth";
-import { MAX_POPUP_IMAGE_BYTES, POPUP_IMAGE_TYPES } from "~/lib/popup";
+import { popupAssetUrl, popupBucketFrom } from "~/lib/server/popup.server";
 
-const POPUP_UPLOAD_PATTERN =
-  /^ruben-manassero-popup\/[a-f0-9-]{36}\.(jpg|png|webp|avif)$/;
+const POPUP_UPLOAD_PREFIX = "ruben-manassero-popup/";
 
 export const onPost: RequestHandler = async (event) => {
   event.headers.set("Cache-Control", "private, no-store");
@@ -17,8 +20,8 @@ export const onPost: RequestHandler = async (event) => {
     event.json(401, { error: "No autorizado." });
     return;
   }
-  const token = event.env.get("BLOB_READ_WRITE_TOKEN");
-  if (!token) {
+  const bucket = popupBucketFrom(event);
+  if (!bucket) {
     event.json(503, {
       error: "La carga de imágenes todavía no está configurada.",
     });
@@ -26,41 +29,52 @@ export const onPost: RequestHandler = async (event) => {
   }
 
   try {
-    const raw = await event.request.text();
-    if (raw.length > 8_000) {
-      event.json(413, { error: "Solicitud demasiado extensa." });
+    const contentLength = Number(event.request.headers.get("content-length"));
+    if (
+      Number.isFinite(contentLength) &&
+      contentLength > MAX_POPUP_IMAGE_BYTES + 64_000
+    ) {
+      event.json(413, { error: "La imagen supera el tamaño permitido." });
       return;
     }
-    const body = JSON.parse(raw) as HandleUploadBody;
-    if (body.type !== "blob.generate-client-token") {
-      event.json(400, { error: "Solicitud no válida." });
+
+    const form = await event.request.formData();
+    const file = form.get("image");
+    const extension =
+      file instanceof File ? popupImageExtension(file.type) : null;
+    if (
+      !(file instanceof File) ||
+      !extension ||
+      !POPUP_IMAGE_TYPES.includes(
+        file.type as (typeof POPUP_IMAGE_TYPES)[number],
+      ) ||
+      file.size <= 0 ||
+      file.size > MAX_POPUP_IMAGE_BYTES
+    ) {
+      event.json(400, {
+        error: "Elegí una imagen JPG, PNG, WebP o AVIF de hasta 8 MB.",
+      });
       return;
     }
-    const { handleUpload } = await import("@vercel/blob/client");
-    const result = await handleUpload({
-      body,
-      request: event.request,
-      token,
-      onBeforeGenerateToken: async (pathname) => {
-        if (!POPUP_UPLOAD_PATTERN.test(pathname)) {
-          throw new Error("invalid_upload_path");
-        }
-        return {
-          allowedContentTypes: [...POPUP_IMAGE_TYPES],
-          maximumSizeInBytes: MAX_POPUP_IMAGE_BYTES,
-          validUntil: Date.now() + 15 * 60_000,
-          addRandomSuffix: true,
-          allowOverwrite: false,
-          cacheControlMaxAge: 31_536_000,
-        };
+
+    const key = POPUP_UPLOAD_PREFIX + crypto.randomUUID() + "." + extension;
+    await bucket.put(key, file.stream(), {
+      httpMetadata: {
+        contentType: file.type,
+        cacheControl: "public, max-age=31536000, immutable",
       },
     });
-    event.json(200, result);
-    return;
-  } catch {
+    event.json(200, { pathname: key, url: popupAssetUrl(key) });
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        message: "popup_image_upload_failed",
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
     event.json(400, {
-      error: "No pudimos autorizar la carga de la imagen.",
+      error:
+        "No pudimos subir la imagen. Revisá el archivo e intentá nuevamente.",
     });
-    return;
   }
 };

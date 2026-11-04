@@ -1,134 +1,81 @@
-# Qwik City App ⚡️
+# Sitio del Dr. Rubén Manassero
 
-- [Qwik Docs](https://qwik.dev/)
-- [Discord](https://qwik.dev/chat)
-- [Qwik GitHub](https://github.com/QwikDev/qwik)
-- [@QwikDev](https://twitter.com/QwikDev)
-- [Vite](https://vitejs.dev/)
+Sitio Qwik City con renderizado server-side, panel de administración y popup
+editable para la página de inicio.
 
----
-
-## Project Structure
-
-This project is using Qwik with [QwikCity](https://qwik.dev/qwikcity/overview/). QwikCity is just an extra set of tools on top of Qwik to make it easier to build a full site, including directory-based routing, layouts, and more.
-
-Inside your project, you'll see the following directory structure:
-
-```
-├── public/
-│   └── ...
-└── src/
-    ├── components/
-    │   └── ...
-    └── routes/
-        └── ...
-```
-
-- `src/routes`: Provides the directory-based routing, which can include a hierarchy of `layout.tsx` layout files, and an `index.tsx` file as the page. Additionally, `index.ts` files are endpoints. Please see the [routing docs](https://qwik.dev/qwikcity/routing/overview/) for more info.
-
-- `src/components`: Recommended directory for components.
-
-- `public`: Any static assets, like images, can be placed in the public directory. Please see the [Vite public directory](https://vitejs.dev/guide/assets.html#the-public-directory) for more info.
-
-## Add Integrations and deployment
-
-Use the `pnpm qwik add` command to add additional integrations. Some examples of integrations includes: Cloudflare, Netlify or Express Server, and the [Static Site Generator (SSG)](https://qwik.dev/qwikcity/guides/static-site-generation/).
+## Desarrollo
 
 ```shell
-pnpm qwik add # or `pnpm qwik add`
+pnpm install
+pnpm dev
 ```
 
-## Development
-
-Development mode uses [Vite's development server](https://vitejs.dev/). The `dev` command will server-side render (SSR) the output during development.
-
-```shell
-npm start # or `pnpm start`
-```
-
-> Note: during dev mode, Vite may request a significant number of `.js` files. This does not represent a Qwik production build.
-
-## Preview
-
-The preview command will create a production build of the client modules, a production build of `src/entry.preview.tsx`, and run a local server. The preview server is only for convenience to preview a production build locally and should not be used as a production server.
-
-```shell
-pnpm preview # or `pnpm preview`
-```
-
-## Production
-
-The production build will generate client and server modules by running both client and server build commands. The build command will use Typescript to run a type check on the source code.
-
-```shell
-pnpm build # or `pnpm build`
-```
-
-## Vercel Edge
-
-This starter site is configured to deploy to [Vercel Edge Functions](https://vercel.com/docs/concepts/functions/edge-functions), which means it will be rendered at an edge location near to your users.
-
-## Installation
-
-The adaptor will add a new `vite.config.ts` within the `adapters/` directory, and a new entry file will be created, such as:
-
-```
-└── adapters/
-    └── vercel-edge/
-        └── vite.config.ts
-└── src/
-    └── entry.vercel-edge.tsx
-```
-
-Additionally, within the `package.json`, the `build.server` script will be updated with the Vercel Edge build.
-
-## Production build
-
-To build the application for production, use the `build` command, this command will automatically run `pnpm build.server` and `pnpm build.client`:
+Para probar el build completo con el runtime de Cloudflare:
 
 ```shell
 pnpm build
+pnpm serve
 ```
 
-[Read the full guide here](https://github.com/QwikDev/qwik/blob/main/starters/adapters/vercel-edge/README.md)
+## Cloudflare Workers
 
-## Dev deploy
-
-To deploy the application for development:
+El proyecto se despliega como un Worker con Workers Static Assets y usa R2 para
+el contenido editable del popup y sus imágenes. La configuración está en
+`wrangler.jsonc` y apunta explícitamente a la cuenta INDESIGN.
 
 ```shell
-pnpm deploy
+pnpm build
+pnpm run deploy
 ```
 
-Notice that you might need a [Vercel account](https://docs.Vercel.com/get-started/) in order to complete this step!
+Después de modificar bindings, regenerá los tipos con:
 
-## Production deploy
+```shell
+pnpm cf-typegen
+```
 
-The project is ready to be deployed to Vercel. However, you will need to create a git repository and push the code to it.
+## Estado de la migración (4 de octubre de 2026)
 
-You can [deploy your site to Vercel](https://vercel.com/docs/concepts/deployments/overview) either via a Git provider integration or through the Vercel CLI.
+El Worker está desplegado en la cuenta INDESIGN (`bcbac71e966ee9b5a273922d06ac70f5`):
+<https://ruben-manassero.indesign-bcb.workers.dev/>. Se verificaron el inicio,
+el acceso al panel, la imagen publicada y la carga y lectura de imágenes en R2.
+Los 18 objetos de Vercel Blob coinciden con R2, con las URL de imágenes adaptadas
+a `/api/popup/assets/`.
+
+**Todavía no se puede borrar el proyecto de Vercel.** El dominio
+`manasseroruben.com.ar` sigue delegado a `ns1.vercel-dns.com` y
+`ns2.vercel-dns.com`; la zona de Cloudflare está pendiente de activación.
+Los dos Custom Domains están declarados en `wrangler.jsonc`, pero Cloudflare
+rechaza asociarlos mientras existen los registros externos del proveedor DNS.
+
+Para completar el cambio:
+
+1. Revisar/importar en Cloudflare los 12 registros de correo y certificados de
+   [`docs/manasseroruben.com.ar.zone`](docs/manasseroruben.com.ar.zone).
+   Conservan Zoho y Resend. Los accesos disponibles no permiten leer ni editar
+   los registros DNS de esta zona; este paso requiere acceso a su DNS en INDESIGN.
+2. Cambiar la delegación en el registrador a `jobs.ns.cloudflare.com` y
+   `maleah.ns.cloudflare.com`.
+3. Cuando la zona esté activa, ejecutar `pnpm run deploy` para asociar ambos
+   dominios al Worker y verificar HTTPS, login, popup y correo.
+4. Comparar nuevamente Vercel Blob con R2 si hubo cambios en el panel durante
+   la transición. Borrar Vercel sólo después de confirmar el cambio de tráfico.
 
 ## Panel de administración y popup
 
-El panel está disponible en `/login/` y protege `/admin/`. Antes de levantar o
-desplegar el sitio, configurá en `.env.local` (o en las variables de Vercel):
+El panel está disponible en `/login/` y protege `/admin/`. Antes de desplegar,
+configurá como secretos del Worker:
 
 ```bash
 ADMIN_USERNAME=un-usuario
 ADMIN_PASSWORD=una-clave-larga
 ADMIN_SESSION_SECRET=un-secreto-aleatorio-de-al-menos-32-caracteres
-BLOB_READ_WRITE_TOKEN=tu-token-de-vercel-blob
 ```
 
-`BLOB_READ_WRITE_TOKEN` es necesario para guardar el borrador, publicar el
-popup y subir imágenes. Desde `/admin/popup/` se pueden editar el contenido,
-imagen, botón, demora, frecuencia y fechas de publicación.
+El bucket R2 se declara como `POPUP_BUCKET` en `wrangler.jsonc`. Cada guardado
+crea una revisión inmutable en R2 (`ruben-manassero/home-popup-revisions/`) y
+el panel siempre lee la última. Las imágenes se sirven desde una ruta del
+Worker que sólo permite las claves del popup.
 
-Cada guardado crea una revisión inmutable en Vercel Blob
-(`ruben-manassero/home-popup-revisions/`) y el panel siempre lee la última, así
-que lo guardado se ve al instante. El inicio lee la copia publicada
-(`ruben-manassero/home-popup.json`), que el CDN de Vercel Blob cachea: un popup
-publicado puede tardar hasta un minuto en aparecer o desaparecer del sitio.
-
-Con `pnpm dev`, el panel y el inicio usan la carpeta `ruben-manassero/dev/`, así
-que probar el panel en local no modifica el popup real.
+En local, `wrangler dev` usa el almacenamiento local de Wrangler para R2. Para
+probar la integración completa de Workers y R2 usá `pnpm build && pnpm serve`.

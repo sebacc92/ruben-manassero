@@ -56,7 +56,9 @@ export const useSendContactEmail = routeAction$(
       },
     );
 
-    const verifyResult = await verifyResponse.json();
+    const verifyResult = (await verifyResponse.json()) as {
+      success?: boolean;
+    };
     if (!verifyResult.success) {
       console.error("Turnstile verification failed:", verifyResult);
       return fail(400, {

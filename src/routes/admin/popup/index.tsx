@@ -13,7 +13,11 @@ import {
   type HomePopupConfig,
 } from "~/lib/popup";
 import { getAdminSession } from "~/lib/server/admin-auth";
-import { loadPopupSnapshot, savePopup } from "~/lib/server/popup.server";
+import {
+  loadPopupSnapshot,
+  popupBucketFrom,
+  savePopup,
+} from "~/lib/server/popup.server";
 
 const argentinaDate = (value: unknown): string => {
   if (typeof value !== "string" || !value) return "";
@@ -59,7 +63,7 @@ export const usePopup = routeLoader$(async (event) => {
     status: publicationStatus(snapshot.published),
     unpublishedChanges:
       JSON.stringify(snapshot.draft) !== JSON.stringify(snapshot.published),
-    storageConfigured: Boolean(event.env.get("BLOB_READ_WRITE_TOKEN")),
+    storageConfigured: Boolean(popupBucketFrom(event)),
   };
 });
 
@@ -90,11 +94,10 @@ export const useSavePopup = routeAction$(
     if (!validation.config) {
       return event.fail(400, { ok: false, message: validation.error });
     }
-    if (!event.env.get("BLOB_READ_WRITE_TOKEN")) {
+    if (!popupBucketFrom(event)) {
       return event.fail(503, {
         ok: false,
-        message:
-          "Falta configurar BLOB_READ_WRITE_TOKEN para guardar el popup.",
+        message: "Falta configurar el bucket R2 para guardar el popup.",
       });
     }
 
@@ -211,20 +214,36 @@ const PopupEditor = component$<{
     uploading.value = true;
     progress.value = 0;
     try {
-      const { upload } = await import("@vercel/blob/client");
-      const result = await upload(
-        "ruben-manassero-popup/" + crypto.randomUUID() + "." + extension,
-        file,
-        {
-          access: "public",
-          handleUploadUrl: "/api/popup/upload/",
-          contentType: file.type,
-          onUploadProgress: ({ percentage }) => {
-            progress.value = Math.round(percentage);
-          },
-        },
-      );
+      const result = await new Promise<{ url: string }>((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open("POST", "/api/popup/upload/");
+        request.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            progress.value = Math.round((event.loaded / event.total) * 100);
+          }
+        };
+        request.onload = () => {
+          try {
+            const payload = JSON.parse(request.responseText) as {
+              url?: string;
+              error?: string;
+            };
+            if (request.status >= 200 && request.status < 300 && payload.url) {
+              resolve({ url: payload.url });
+            } else {
+              reject(new Error(payload.error ?? "upload_failed"));
+            }
+          } catch {
+            reject(new Error("upload_failed"));
+          }
+        };
+        request.onerror = () => reject(new Error("upload_failed"));
+        const body = new FormData();
+        body.append("image", file);
+        request.send(body);
+      });
       imageUrl.value = result.url;
+      progress.value = 100;
       uploaded.value = true;
       form.reset();
     } catch {
@@ -524,8 +543,8 @@ export default component$(() => {
 
       {!data.value.storageConfigured && (
         <p class="admin-alert admin-alert--warning" role="status">
-          El panel está listo, pero falta BLOB_READ_WRITE_TOKEN. Configuralo en
-          Vercel para guardar cambios e imágenes.
+          El panel está listo, pero falta configurar el bucket R2 para guardar
+          cambios e imágenes.
         </p>
       )}
 

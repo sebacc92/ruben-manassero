@@ -1,0 +1,42 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ruben-manassero",
+  "account_id": "bcbac71e966ee9b5a273922d06ac70f5",
+  "main": "./dist/_worker.js",
+  "workers_dev": true,
+  "routes": [
+    {
+      "pattern": "manasseroruben.com.ar",
+      "zone_id": "c37d5a33748c7c09db108266c5064f6c",
+      "custom_domain": true,
+    },
+    {
+      "pattern": "www.manasseroruben.com.ar",
+      "zone_id": "c37d5a33748c7c09db108266c5064f6c",
+      "custom_domain": true,
+    },
+  ],
+  "compatibility_date": "2026-10-03",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "binding": "ASSETS",
+    "directory": "./dist",
+  },
+  "r2_buckets": [
+    {
+      "binding": "POPUP_BUCKET",
+      "bucket_name": "ruben-manassero-media",
+    },
+  ],
+  "observability": {
+    "enabled": true,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.01,
+    },
+  },
+}
