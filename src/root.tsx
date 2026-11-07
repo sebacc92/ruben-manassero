@@ -1,6 +1,9 @@
 import { component$, isDev } from "@builder.io/qwik";
 import { QwikCityProvider, RouterOutlet } from "@builder.io/qwik-city";
-import { GoogleAnalytics } from "./components/partytown/google-analytics";
+import {
+  GoogleTagManager,
+  GoogleTagManagerNoScript,
+} from "./components/partytown/google-tag-manager";
 import { RouterHead } from "./components/router-head/router-head";
 
 import "./global.css";
@@ -24,9 +27,10 @@ export default component$(() => {
           />
         )}
         <RouterHead />
-        <GoogleAnalytics />
+        <GoogleTagManager />
       </head>
       <body lang="en">
+        <GoogleTagManagerNoScript />
         <RouterOutlet />
       </body>
     </QwikCityProvider>
