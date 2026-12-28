@@ -9,6 +9,7 @@ import {
 } from "@builder.io/qwik-city/middleware/cloudflare-pages";
 import qwikCityPlan from "@qwik-city-plan";
 import render from "./entry.ssr";
+import { withMaintenanceGate } from "./lib/server/maintenance/gate";
 
 declare global {
   type QwikCityPlatform = PlatformCloudflarePages;
@@ -22,7 +23,12 @@ const fetch: typeof qwikFetch = async (request, env, ctx) => {
     url.hostname = "www.manasseroruben.com.ar";
     return Response.redirect(url.href, 308);
   }
-  return qwikFetch(request, env, ctx);
+  const variables = {
+    get: (name: string) => (env as Record<string, any>)[name],
+  };
+  return withMaintenanceGate(request, { env: variables }, () =>
+    qwikFetch(request, env, ctx),
+  );
 };
 
 export { fetch };

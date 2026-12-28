@@ -79,3 +79,18 @@ Worker que sólo permite las claves del popup.
 
 En local, `wrangler dev` usa el almacenamiento local de Wrangler para R2. Para
 probar la integración completa de Workers y R2 usá `pnpm build && pnpm serve`.
+
+## Modo mantenimiento
+
+En `/admin/mantenimiento/` se apaga y se enciende el sitio público. Con el modo
+activo, las visitas reciben un 503 con el aviso; el panel, `/login/`,
+`/api/popup/` y los archivos estáticos siguen abiertos, y quien tiene sesión ve
+el sitio con una barra arriba. Un cambio tarda hasta 30 segundos en verse. Si R2
+no responde, el sitio queda abierto.
+
+El estado y los textos son dos objetos del mismo bucket
+(`ruben-manassero/maintenance-status.json` y `maintenance-content.json`), que se
+crean al guardar por primera vez. El control está en
+`src/entry.cloudflare-pages.tsx`, así que no actúa en `pnpm dev`: para probarlo,
+usá `pnpm build && pnpm serve --host localhost:8787`. Sin `--host`, el servidor
+local toma el dominio de `wrangler.jsonc` y redirige al sitio real. Los tests corren con `pnpm test`.

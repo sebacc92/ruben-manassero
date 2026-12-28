@@ -45,6 +45,7 @@ export default component$(() => {
         </a>
         <nav class="admin-nav" aria-label="Navegación del panel">
           <a href="/admin/popup/">Popup de inicio</a>
+          <a href="/admin/mantenimiento/">Mantenimiento</a>
           <a href="/" target="_blank" rel="noreferrer">
             Ver sitio
           </a>

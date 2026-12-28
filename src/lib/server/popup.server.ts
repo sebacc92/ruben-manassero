@@ -9,7 +9,8 @@ import {
   type PopupSnapshot,
 } from "~/lib/popup";
 
-const POPUP_ROOT = isDev ? "ruben-manassero/dev/" : "ruben-manassero/";
+/** Carpeta del sitio dentro del bucket; no se sirve al público. */
+export const POPUP_ROOT = isDev ? "ruben-manassero/dev/" : "ruben-manassero/";
 const PUBLISHED_PATH = POPUP_ROOT + "home-popup.json";
 const REVISIONS_PREFIX = POPUP_ROOT + "home-popup-revisions/";
 const REVISION_FILE = /^(\d{10})\.json$/;
@@ -20,7 +21,7 @@ type RevisionObject = { revision: number; key: string };
 
 export type SavePopupResult = "saved" | "conflict" | "publish_failed";
 
-const logError = (message: string, error: unknown): void => {
+export const logError = (message: string, error: unknown): void => {
   console.error(
     JSON.stringify({
       message,
@@ -50,7 +51,7 @@ const revisionNumber = (value: unknown): number =>
 const asRecord = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 
-const readJson = async (
+export const readJson = async (
   bucket: R2Bucket,
   key: string,
 ): Promise<unknown> => {

@@ -22,6 +22,7 @@
     "preview": "qwik build preview && vite preview --open",
     "start": "vite --open --mode ssr",
     "serve": "wrangler dev",
+    "test": "node --import ./tests/register.mjs --test tests/*.test.mjs",
     "cf-typegen": "wrangler types --env-file /dev/null",
     "qwik": "qwik"
   },

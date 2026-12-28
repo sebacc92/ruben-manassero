@@ -139,19 +139,14 @@ export const createAdminSession = async (
   );
 };
 
-export const getAdminSession = async (
-  event: AuthEvent,
-): Promise<AdminAuthState> => {
-  const configured = isAdminConfigured(event);
-  if (!configured) return { configured: false, session: null };
-
-  const token = event.cookie.get(ADMIN_SESSION_COOKIE)?.value;
-  if (!token) return { configured: true, session: null };
+/** Valida el valor de la cookie de sesión sin depender del pedido de Qwik. */
+export const verifyAdminSession = async (
+  event: Pick<RequestEventBase, "env">,
+  token: string,
+): Promise<AdminSession | null> => {
+  if (!isAdminConfigured(event)) return null;
   const parts = token.split("|");
-  if (parts.length !== 3) {
-    deleteSessionCookie(event);
-    return { configured: true, session: null };
-  }
+  if (parts.length !== 3) return null;
   const [username, expiresAt, signature] = parts;
   const expires = Number(expiresAt);
   const config = readAdminConfig(event);
@@ -161,17 +156,26 @@ export const getAdminSession = async (
     expires <= Date.now() ||
     username !== config.username
   ) {
-    deleteSessionCookie(event);
-    return { configured: true, session: null };
+    return null;
   }
   const expected = await sign(username + "|" + expiresAt, config.secret);
   const expectedBytes = base64UrlToBytes(expected);
   const actualBytes = base64UrlToBytes(signature);
-  if (!expectedBytes || !actualBytes || !safeEqual(expectedBytes, actualBytes)) {
-    deleteSessionCookie(event);
-    return { configured: true, session: null };
-  }
-  return { configured: true, session: { username } };
+  return expectedBytes && actualBytes && safeEqual(expectedBytes, actualBytes)
+    ? { username }
+    : null;
+};
+
+export const getAdminSession = async (
+  event: AuthEvent,
+): Promise<AdminAuthState> => {
+  if (!isAdminConfigured(event)) return { configured: false, session: null };
+
+  const token = event.cookie.get(ADMIN_SESSION_COOKIE)?.value;
+  if (!token) return { configured: true, session: null };
+  const session = await verifyAdminSession(event, token);
+  if (!session) deleteSessionCookie(event);
+  return { configured: true, session };
 };
 
 export const logoutAdmin = (event: Pick<AuthEvent, "cookie">): void => {
